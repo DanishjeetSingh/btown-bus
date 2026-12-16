@@ -56,7 +56,7 @@ actor TransitClient {
 
     func vehicles(for agency: Agency) async throws -> [TransitVehicle] {
         let response: VehiclesResponse = try await request(agency, "get_vehicles", ["includeETAData": "1", "orderedETAArray": "1"])
-        return response.get_vehicles.compactMap { vehicle in
+        return response.get_vehicles.elements.compactMap { vehicle in
             guard vehicle.inService?.value != 0, vehicle.lat.value != 0, vehicle.lng.value != 0 else { return nil }
             let nextStop = vehicle.nextStopID.flatMap { $0.value == "0" ? nil : $0.value } ?? vehicle.minutesToNextStops?.first?.stopID.value
             return TransitVehicle(
@@ -85,8 +85,8 @@ actor TransitClient {
                     do {
                         let ids = keys.map(\.id).joined(separator: ",")
                         let response: ArrivalsResponse = try await self.request(agency, "get_stop_etas", ["stopIDs": ids])
-                        return response.get_stop_etas.flatMap { stop in
-                            (stop.enRoute ?? []).map { eta in
+                        return response.get_stop_etas.elements.flatMap { stop in
+                            (stop.enRoute?.elements ?? []).map { eta in
                                 TransitArrival(agency: agency, routeId: eta.routeID.value, stopId: eta.stopID?.value ?? stop.id.value,
                                                vehicleId: eta.equipmentID?.value, destination: eta.direction,
                                                predictedArrival: now.addingTimeInterval(max(0, eta.minutes.value) * 60))
@@ -144,6 +144,24 @@ struct FlexDouble: Decodable, Hashable {
     }
 }
 
+/// A list that skips entries it can't read. The feeds sometimes include a broken one (an out-of-service
+/// bus with no timestamp, say), and that shouldn't cost every other bus. If nothing in it is readable,
+/// the format has changed, and that still fails.
+struct LossyList<Element: Decodable>: Decodable {
+    let elements: [Element]
+
+    private struct Entry: Decodable {
+        let value: Result<Element, Error>
+        init(from decoder: Decoder) throws { value = Result { try Element(from: decoder) } }
+    }
+
+    init(from decoder: Decoder) throws {
+        let entries = try decoder.singleValueContainer().decode([Entry].self)
+        elements = entries.compactMap { try? $0.value.get() }
+        if elements.isEmpty, let first = entries.first { _ = try first.value.get() }
+    }
+}
+
 private struct RoutesResponse: Decodable {
     struct Route: Decodable { let id: FlexString; let name: String; let abbr: String; let color: String?; let stops: [FlexString]?; let encLine: String? }
     let get_routes: [Route]
@@ -170,12 +188,12 @@ private struct VehiclesResponse: Decodable {
         let load: FlexDouble?; let capacity: FlexDouble?; let nextStopID: FlexString?; let lastStopID: FlexString?
         let minutesToNextStops: [NextStop]?; let onSchedule: FlexDouble?
     }
-    let get_vehicles: [Vehicle]
+    let get_vehicles: LossyList<Vehicle>
 }
 private struct ArrivalsResponse: Decodable {
     struct ETA: Decodable { let stopID: FlexString?; let routeID: FlexString; let equipmentID: FlexString?; let minutes: FlexDouble; let direction: String? }
-    struct Stop: Decodable { let id: FlexString; let enRoute: [ETA]? }
-    let get_stop_etas: [Stop]
+    struct Stop: Decodable { let id: FlexString; let enRoute: LossyList<ETA>? }
+    let get_stop_etas: LossyList<Stop>
 }
 
 func decodePolyline(_ encoded: String) -> [CLLocationCoordinate2D] {

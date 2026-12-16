@@ -7,7 +7,8 @@ import MapKit
     static func main() {
         stopCounting()
         walkingMath()
-        print("iOS stop-count and walking checks passed")
+        brokenFeedEntries()
+        print("iOS stop-count, walking and feed checks passed")
     }
 
     static func bus(pattern: String?, next: String?, last: String? = nil, upcoming: [String] = []) -> TransitVehicle {
@@ -56,6 +57,17 @@ import MapKit
         precondition(TripMath.stopsAway(route: campus, vehicle: bus(pattern: "loop", next: "1"), target: "5") == nil)
         // Wrapping around the loop.
         precondition(TripMath.stopsAway(route: campus, vehicle: bus(pattern: "loop", next: "5"), target: "2") == 3)
+    }
+
+    /// One unreadable bus (BT has sent a null timestamp) must not lose the rest of the list.
+    static func brokenFeedEntries() {
+        struct Bus: Decodable { let receiveTime: FlexDouble }
+        func read(_ json: String) -> [Double]? {
+            (try? JSONDecoder().decode(LossyList<Bus>.self, from: Data(json.utf8)))?.elements.map(\.receiveTime.value)
+        }
+        precondition(read(#"[{"receiveTime":1},{"receiveTime":null},{"receiveTime":"3"}]"#) == [1, 3])
+        precondition(read("[]") == [])
+        precondition(read(#"[{"receiveTime":null}]"#) == nil)
     }
 
     static func walkingMath() {
