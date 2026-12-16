@@ -24,10 +24,10 @@ actor TransitClient {
 
         let patternsResponse = await patternRequest
         var stopRoutes: [String: [String]] = [:]
-        for route in routesResponse.get_routes {
+        for route in routesResponse.get_routes.elements {
             for stopId in route.stops ?? [] { stopRoutes[stopId.value, default: []].append(route.id.value) }
         }
-        let routes = routesResponse.get_routes.map { route in
+        let routes = routesResponse.get_routes.elements.map { route in
             TransitRoute(
                 agency: agency, routeId: route.id.value,
                 shortName: route.abbr.trimmingCharacters(in: .whitespaces),
@@ -35,13 +35,13 @@ actor TransitClient {
                 colorHex: normalizeColor(route.color, fallback: agency.colorHex),
                 path: route.encLine.map(decodePolyline) ?? [],
                 stopIds: (route.stops ?? []).map(\.value),
-                patterns: (patternsResponse?.get_patterns ?? []).filter { $0.routes.contains { $0.value == route.id.value } }.map {
+                patterns: (patternsResponse?.get_patterns.elements ?? []).filter { $0.routes.contains { $0.value == route.id.value } }.map {
                     TransitPattern(id: $0.id.value, name: $0.name, stopIds: $0.stopIDs.map(\.value), loops: $0.type == 2)
                 }
             )
         }
         var seen = Set<String>()
-        let stops = stopsResponse.get_stops.compactMap { stop -> TransitStop? in
+        let stops = stopsResponse.get_stops.elements.compactMap { stop -> TransitStop? in
             guard seen.insert(stop.id.value).inserted else { return nil }
             return TransitStop(agency: agency, stopId: stop.id.value, name: stop.name,
                                coordinate: CLLocationCoordinate2D(latitude: stop.lat.value, longitude: stop.lng.value),
@@ -164,7 +164,7 @@ struct LossyList<Element: Decodable>: Decodable {
 
 private struct RoutesResponse: Decodable {
     struct Route: Decodable { let id: FlexString; let name: String; let abbr: String; let color: String?; let stops: [FlexString]?; let encLine: String? }
-    let get_routes: [Route]
+    let get_routes: LossyList<Route>
 }
 private struct PatternsResponse: Decodable {
     struct Pattern: Decodable {
@@ -174,11 +174,11 @@ private struct PatternsResponse: Decodable {
         let routes: [FlexString]
         let stopIDs: [FlexString]
     }
-    let get_patterns: [Pattern]
+    let get_patterns: LossyList<Pattern>
 }
 private struct StopsResponse: Decodable {
     struct Stop: Decodable { let id: FlexString; let name: String; let lat: FlexDouble; let lng: FlexDouble }
-    let get_stops: [Stop]
+    let get_stops: LossyList<Stop>
 }
 private struct VehiclesResponse: Decodable {
     struct NextStop: Decodable { let stopID: FlexString; let minutes: FlexDouble }

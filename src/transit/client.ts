@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { realtimeFreshness } from './freshness';
+import { lossyList } from './lossyList';
 import { decodePolyline } from './polyline';
 import type { AgencyId, TransitArrival, TransitRoute, TransitSnapshot, TransitStop, TransitVehicle } from './types';
 
@@ -26,15 +27,15 @@ const etaSchema = z.object({
   stopID: z.union([z.string(), z.number()]), routeID: z.union([z.string(), z.number()]),
   equipmentID: z.union([z.string(), z.number()]).nullable().optional(), minutes: z.coerce.number(), direction: z.string().optional(),
 });
-const routesResponse = z.object({ get_routes: z.array(routeSchema) });
-const patternsResponse = z.object({ get_patterns: z.array(z.object({
+const routesResponse = z.object({ get_routes: lossyList(routeSchema) });
+const patternsResponse = z.object({ get_patterns: lossyList(z.object({
   id: z.union([z.string(), z.number()]), name: z.string(), type: z.coerce.number(),
   routes: z.array(z.union([z.string(), z.number()])), stopIDs: z.array(z.union([z.string(), z.number()])),
 })) });
-const stopsResponse = z.object({ get_stops: z.array(stopSchema) });
-const vehiclesResponse = z.object({ get_vehicles: z.array(vehicleSchema) });
+const stopsResponse = z.object({ get_stops: lossyList(stopSchema) });
+const vehiclesResponse = z.object({ get_vehicles: lossyList(vehicleSchema) });
 const arrivalsResponse = z.object({
-  get_stop_etas: z.array(z.object({ id: z.union([z.string(), z.number()]), enRoute: z.array(etaSchema).default([]) })),
+  get_stop_etas: lossyList(z.object({ id: z.union([z.string(), z.number()]), enRoute: lossyList(etaSchema).default([]) })),
 });
 const staticAgencyData = new Map<AgencyId, Promise<Pick<TransitSnapshot, 'routes' | 'stops'>>>();
 
